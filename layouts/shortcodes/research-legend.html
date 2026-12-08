@@ -1,0 +1,5 @@
+{{- $html := .Page.RenderString (dict "display" "block") .Inner -}}
+{{- if not (strings.Contains $html "<dl>") -}}
+  {{- errorf "research-legend requires Markdown definition-list entries (term followed by ': definition'): %s" .Position -}}
+{{- end -}}
+{{- replace $html "<dl>" "<dl class=\"sr-legend\">" | safeHTML -}}

@@ -1,0 +1,24 @@
+{{- $value := strings.TrimSpace (printf "%v" .value) -}}
+{{- /* Obsidian may turn a pasted URL into a Markdown link. Use its destination. */ -}}
+{{- if findRE `^\[[^\]]*\]\(https?://[^\s)]+\)$` $value -}}
+  {{- $value = replaceRE `^\[[^\]]*\]\((https?://[^\s)]+)\)$` "$1" $value -}}
+{{- end -}}
+{{- $id := $value -}}
+{{- if findRE `^https?://` $value -}}
+  {{- $url := urls.Parse $value -}}
+  {{- $host := lower $url.Hostname -}}
+  {{- $id = "" -}}
+  {{- if eq $host "youtu.be" -}}
+    {{- $id = strings.TrimPrefix "/" $url.Path -}}
+  {{- else if in (slice "youtube.com" "www.youtube.com" "m.youtube.com" "youtube-nocookie.com" "www.youtube-nocookie.com") $host -}}
+    {{- if eq $url.Path "/watch" -}}
+      {{- $id = $url.Query.Get "v" -}}
+    {{- else if findRE `^/(embed|shorts|live)/[^/]+/?$` $url.Path -}}
+      {{- $id = replaceRE `^/(embed|shorts|live)/([^/]+)/?$` "$2" $url.Path -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if not (findRE `^[A-Za-z0-9_-]{11}$` $id) -}}
+  {{- warnf "research-media: invalid YouTube ID %q from %q at %s; expected the exact 11-character ID or a YouTube URL. Check the source Obsidian note." $id .value .position -}}
+{{- end -}}
+{{- return $id -}}

@@ -1,0 +1,20 @@
+{{- $current := . -}}
+{{- $tags := .Params.tags | default (slice) -}}
+{{- $related := slice -}}
+{{- if $tags -}}
+  {{- range where .Site.RegularPages "Section" "research" -}}
+    {{- if and (ne .RelPermalink $current.RelPermalink) (not .Draft) (ne .Params.publish false) (not .Params.local_styleguide) (not (.PublishDate.After now)) -}}
+      {{- $shared := intersect $tags (.Params.tags | default (slice)) -}}
+      {{- if $shared -}}
+        {{- $rank := printf "%08d-%s-%s" (len $shared) (.PublishDate.Format "20060102150405") .RelPermalink -}}
+        {{- $related = $related | append (dict "page" . "rank" $rank) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- with first 4 (sort $related "rank" "desc") -}}
+<nav class="sr-related" aria-label="Related articles">
+<h2 class="sr-related-label">Related Articles</h2>
+<ul>{{ range . }}<li><a href="{{ .page.RelPermalink }}">{{ .page.Title }}</a></li>{{ end }}</ul>
+</nav>
+{{- end -}}

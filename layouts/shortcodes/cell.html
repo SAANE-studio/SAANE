@@ -1,0 +1,28 @@
+{{ $span := .Get "span" | default "4" }}{{ if not (in (slice "1" "2" "3" "4") $span) }}{{ errorf "cell span must be 1–4: %s" .Position }}{{ end }}
+{{ $classes := slice "ep-cell" (printf "ep-span-%s" $span) }}
+{{ range $attribute, $allowed := dict "align" (slice "left" "center" "right" "justify") "valign" (slice "top" "center" "bottom") }}
+  {{ if isset $.Params $attribute }}
+    {{ $value := $.Get $attribute }}
+    {{ if not (in $allowed $value) }}{{ errorf "cell: invalid %s=%q; allowed: %s (%s)" $attribute $value (delimit $allowed ", ") $.Position }}{{ end }}
+    {{ $classes = $classes | append (printf "ep-cell-%s-%s" $attribute $value) }}
+  {{ end }}
+{{ end }}
+{{ if isset .Params "font-family" }}
+  {{ $font := lower (.Get "font-family") }}
+  {{ if not (in (slice "sans-serif" "arial" "helvetica" "jost" "poppins") $font) }}
+    {{ errorf "cell: invalid font-family=%q; allowed: sans-serif, Arial, Helvetica, Jost, Poppins (%s)" (.Get "font-family") .Position }}
+  {{ end }}
+  {{ $classes = $classes | append (printf "ep-cell-font-%s" $font) }}
+{{ end }}
+{{ $size := "" }}
+{{ if isset .Params "font-size" }}
+  {{ $size = .Get "font-size" }}
+  {{ if not (findRE "^(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)(?:px|rem|em)$" $size) }}
+    {{ errorf "cell: invalid font-size=%q; use a positive number with px, rem or em (%s)" $size .Position }}
+  {{ else }}
+    {{ if le (float (replaceRE "(px|rem|em)$" "" $size)) 0.0 }}{{ errorf "cell: font-size must be positive (%s)" .Position }}{{ end }}
+  {{ end }}
+{{ end }}
+{{ $inner := .Inner }}{{ $html := .Page.RenderString (dict "display" "block") $inner }}
+{{ range findRE "EPCOMPONENT[a-z-]+[0-9]+END" $inner }}{{ $component := $.Page.Store.Get . }}{{ $html = replace $html (printf "<p>%s</p>" .) $component }}{{ $html = replace $html . $component }}{{ end }}
+<div class="{{ delimit $classes " " }}"{{ with $size }} style="font-size:{{ . | safeCSS }}"{{ end }}>{{ $html | safeHTML }}</div>
