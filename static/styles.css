@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "SAANE Navigation";
+  src: url("research/fonts/JostVariable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   --white: #ffffff;
   --ink: #111111;
@@ -197,11 +205,11 @@ a {
   gap: 2px;
   text-align: left;
   color: var(--ink);
-  font-family: "Jost", sans-serif;
+  font-family: "SAANE Navigation", "Jost", sans-serif;
   font-size: clamp(13px, calc(0.75rem + 0.15vw), 15px);
   line-height: 1.25;
   font-weight: 300;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
   opacity: 0.58;
   text-shadow: none;
   transition: none;
@@ -226,7 +234,8 @@ a {
 }
 
 .global-nav a:focus-visible {
-  outline: none;
+  outline: 2px solid #202020;
+  outline-offset: 4px;
 }
 
 .landing.is-leaving .landing-logo {
@@ -3275,7 +3284,9 @@ a {
   display: grid;
   width: max-content;
   min-width: 100%;
-  grid-template-columns: repeat(6, var(--u));
+  grid-auto-flow: column;
+  grid-auto-columns: var(--u);
+  grid-template-rows: auto;
   column-gap: clamp(var(--gap-min), var(--gap-dynamic), var(--gap-max));
   justify-content: center;
   align-items: start;
@@ -3340,7 +3351,8 @@ a {
 }
 
 .toc-meta {
-  width: 100%;
+  width: clamp(76px, calc(var(--u) * 0.72), 112px);
+  overflow-wrap: anywhere;
   margin-inline: auto;
 }
 
