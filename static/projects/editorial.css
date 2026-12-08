@@ -1,0 +1,45 @@
+/* Isolated project design tokens. */
+.ep-page{--ep-ink:#202020;--ep-muted:#62625e;--ep-line:#cecec7;--ep-gap:clamp(20px,3vw,48px);margin:0;background:#fff;color:var(--ep-ink);font:16px/1.65 Arial,Helvetica,sans-serif}
+.ep-page *{box-sizing:border-box}.ep-page a{color:inherit;text-underline-offset:4px}.ep-page :focus-visible{outline:2px solid #202020;outline-offset:4px}
+.ep-navigation{display:flex;justify-content:space-between;align-items:center;padding:26px 4vw;font-size:13px}.ep-navigation img{width:130px;display:block}
+.ep-hero{position:relative;background:#eee}.ep-hero>img{width:100%;height:auto;object-fit:contain;display:block}.ep-hero-title{position:absolute;left:4vw;bottom:6%;max-width:80%;color:white;text-shadow:0 1px 4px #0009}.ep-hero h1,.ep-title h1{font-size:clamp(30px,4.5vw,64px);font-weight:400;line-height:1.1;margin:0 0 12px}.ep-hero-title p{margin:0;font-size:18px}.ep-number{position:absolute;right:4vw;bottom:6%;color:white;font-size:14px;text-shadow:0 1px 4px #000}.ep-title{padding:60px 4vw}
+.ep-content{max-width:1600px;margin:auto;padding:0 4vw}.ep-content p{margin:0 0 20px}.ep-content h2{font-size:25px;font-weight:400}.ep-content h3{font-size:20px;font-weight:400}
+.ep-intro{display:grid;grid-template-columns:1fr 1fr;gap:var(--ep-gap);padding:80px 0;border-bottom:1px solid var(--ep-line);margin-bottom:80px}.ep-intro>div{max-width:650px}.ep-metadata{margin:0;font-size:14px}.ep-metadata>div{display:grid;grid-template-columns:120px 1fr;gap:20px;padding:12px 0;border-top:1px solid var(--ep-line)}.ep-metadata dt{color:var(--ep-muted)}.ep-metadata dd{margin:0}
+.ep-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row;gap:64px var(--ep-gap);align-items:start;margin:64px 0 100px}.ep-cell{min-width:0;overflow-wrap:anywhere}.ep-span-1{grid-column:span 1}.ep-span-2{grid-column:span 2}.ep-span-3{grid-column:span 3}.ep-span-4{grid-column:span 4}
+.ep-image{margin:0}.ep-image img,.ep-markdown-image{display:block;width:100%;height:auto;background:#fff}.ep-image figcaption,.ep-caption{font-size:13px;line-height:1.5;color:var(--ep-muted);margin:10px 0 0}
+.ep-table-scroll{overflow-x:auto;max-width:100%}.ep-content table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.ep-content th,.ep-content td{padding:12px 16px 12px 0;border-bottom:1px solid var(--ep-line);text-align:left}.ep-content th{font-weight:600}.ep-footer{padding:30px 4vw 60px;border-top:1px solid var(--ep-line);font-size:14px}
+@media(max-width:1024px){.ep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-span-2,.ep-span-3,.ep-span-4{grid-column:span 2}.ep-intro{padding:48px 0;margin-bottom:48px}}
+@media(max-width:760px){.ep-navigation{display:none}}
+@media(max-width:639px){.ep-grid{grid-template-columns:minmax(0,1fr);gap:36px;margin:40px 0 60px}.ep-cell{grid-column:span 1}.ep-intro{grid-template-columns:minmax(0,1fr);gap:28px}.ep-hero-title{max-width:78%}.ep-hero-title p{font-size:16px}.ep-content{padding:0 6vw}.ep-metadata>div{grid-template-columns:100px 1fr}}
+
+.ep-content .ep-align-right{text-align:right}.ep-content .ep-align-center{text-align:center}
+
+
+/* Optional cell settings: no selector changes cells without these classes.
+   align-self positions the whole cell inside the tallest row, including media. */
+.ep-cell-align-left{text-align:left}
+.ep-cell-align-center{text-align:center}
+.ep-cell-align-right{text-align:right}
+.ep-cell-align-justify{text-align:justify}
+.ep-cell-valign-top{align-self:start}
+.ep-cell-valign-center{align-self:center}
+.ep-cell-valign-bottom{align-self:end}
+.ep-cell-font-sans-serif{font-family:Arial,Helvetica,sans-serif}
+.ep-cell-font-arial{font-family:Arial,Helvetica,sans-serif}
+.ep-cell-font-helvetica{font-family:Helvetica,Arial,sans-serif}
+.ep-cell-font-jost{font-family:Jost,Arial,Helvetica,sans-serif}
+.ep-cell-font-poppins{font-family:Poppins,Arial,Helvetica,sans-serif}
+
+/* Phone reading alignment takes precedence over per-cell text alignment. */
+@media(max-width:639px){.ep-page,.ep-page .ep-cell,.ep-page .ep-content th,.ep-page .ep-content td{text-align:left}}
+
+@media(max-width:639px){
+ .ep-page{font-size:15px}
+ .ep-content table{font-size:13px}
+ .ep-content h2{font-size:24px}
+ .ep-content h3{font-size:19px}
+ .ep-hero h1,.ep-title h1{font-size:clamp(29px,4.5vw,63px)}
+ .ep-hero-title p{font-size:15px}
+ .ep-metadata,.ep-number,.ep-footer{font-size:13px}
+ .ep-image figcaption,.ep-caption,.ep-slider-controls{font-size:12px}
+}

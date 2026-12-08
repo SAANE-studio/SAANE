@@ -1,0 +1,1 @@
+{{ $html := partial "projects/editorial-image-body.html" . }}{{ if and .Parent (eq .Parent.Name "cell") }}{{ $key := printf "EPCOMPONENT%s%dEND" .Name .Ordinal }}{{ .Page.Store.Set $key $html }}{{ $key }}{{ else }}{{ $html | safeHTML }}{{ end }}

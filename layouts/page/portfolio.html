@@ -12,9 +12,9 @@
       href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="{{ "styles.css" | relURL }}" />
+    <link rel="stylesheet" href="{{ "styles.css" | relURL }}?v={{ readFile "static/styles.css" | md5 }}" />
     <meta name="robots" content="noindex, nofollow">
-    <link rel="stylesheet" href="{{ "mobile.css" | relURL }}">
+    <link rel="stylesheet" href="{{ "mobile.css" | relURL }}?v={{ readFile "static/mobile.css" | md5 }}">
   </head>
   <body class="inner-page portfolio-page">
 {{ partial "mobile-nav.html" . }}
@@ -33,15 +33,19 @@
         >
           <div class="toc-stage">
             <nav class="toc-grid">
-              {{ range $projects }}
+              {{ range where site.RegularPages "Section" "projects" }}
+{{ $project := . }}
+<a href="{{ .RelPermalink }}" class="toc-item"{{ if .Params.featured }} data-featured="true"{{ end }}>
+<div class="toc-image">{{ with .Params.hero }}{{ $img := partial "projects/resource.html" (dict "page" $project "src" .) }}<img src="{{ $img.RelPermalink }}" alt="{{ $project.Params.hero_alt | default $project.Title }}" loading="lazy">{{ end }}</div>
+<div class="toc-meta"><p class="toc-title">{{ .Title }}</p></div></a>
+{{ end }}
+{{ range $projects }}
               <a href="{{ .href | relURL }}" class="toc-item" id="{{ .id }}">
                 <div class="toc-image">
                   <img src="{{ .cover | relURL }}" alt="{{ .coverAlt }}" />
                 </div>
                 <div class="toc-meta">
-                  <h2 class="toc-number">{{ .number }}</h2>
-                  <div class="toc-line"></div>
-                  <p class="toc-title">{{ range $index, $line := .titleLines }}{{ if $index }}<br />{{ end }}{{ $line }}{{ end }}</p>
+                  <p class="toc-title">{{ delimit .titleLines " " }}</p>
                 </div>
               </a>
               {{ end }}

@@ -1,0 +1,1 @@
+{{- $r := .page.Resources.Get .src -}}{{- if not $r -}}{{ errorf "Project %s: missing bundle image %q" .page.File.Path .src }}{{- end -}}{{- return $r -}}

@@ -1,0 +1,1 @@
+<dl class="ep-metadata">{{ range $key := slice "location" "design" "year" "construction" }}{{ with index $.Params $key }}<div><dt>{{ strings.FirstUpper $key }}</dt><dd>{{ . }}</dd></div>{{ end }}{{ end }}</dl>
