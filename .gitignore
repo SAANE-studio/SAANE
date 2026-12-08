@@ -21,3 +21,7 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Optional project authoring vault settings
+/content/projects/.obsidian/
+/content/projects/.trash/

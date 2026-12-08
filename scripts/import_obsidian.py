@@ -5,7 +5,7 @@ from pathlib import Path
 import argparse, hashlib, html, json, re, shutil, sys, urllib.parse
 import xml.etree.ElementTree as ET
 
-class ImportFailure(ValueError): pass
+from obsidian_assets import ImportFailure, resolve_reference, rewrite_images
 
 def slug(s):
     return re.sub(r'[^\w\- ]','',s.lower()).strip().replace(' ','-')
@@ -25,18 +25,8 @@ class Importer:
         if not p.is_file():raise ImportFailure('Missing allowed file: '+name)
         return p
     def resolve(self, name, current, note=False):
-        name=urllib.parse.unquote(name).replace('\\','/')
         options=list(self.notes) if note else self.assets
-        names={name,str(Path(current).parent/name).replace('\\','/')}
-        if note:names.update({n+'.md' for n in list(names) if not n.endswith('.md')})
-        candidates=[n for n in options if n in names]
-        if not candidates:
-            candidates=[n for n in options if Path(n).name==name or (note and Path(n).stem==name)]
-        candidates=list(dict.fromkeys(candidates))
-        if len(candidates)!=1:
-            raise ImportFailure(('Ambiguous' if candidates else 'Missing or not publication-approved')+': '+name+' '+str(candidates))
-        self.path(candidates[0])
-        return candidates[0]
+        return resolve_reference(self.vault,options,name,current,note)
     def asset(self, key, article):
         data=self.path(key).read_bytes()
         ext=Path(key).suffix.lower()
@@ -141,6 +131,13 @@ class Importer:
             target,sep,frag=dest.partition('#')
             label=alias[0] if alias else (frag or Path(target).stem)
             is_note=not Path(target).suffix or Path(target).suffix.lower()=='.md'
+            if is_note and embed and target and not Path(target).suffix:
+                try:
+                    self.resolve(target,key,True)
+                except ImportFailure as error:
+                    if 'Ambiguous' in str(error):raise
+                    resolved=self.resolve(target,key)
+                    return image(self.asset(resolved,article),Path(target).stem,label if alias and re.fullmatch(r'\d+(?:x\d+)?',label) else '')
             if is_note:
                 resolved=self.resolve(target,key,True) if target else key
                 clean=self.path(resolved).read_text(encoding='utf-8-sig')
@@ -172,14 +169,13 @@ class Importer:
             target=Path('static/images/research')/article/name;self.pending[target]=data
             return image('/'+str(target.relative_to('static')).replace('\\','/'),'Diagram',m[1] if m[1].isdigit() else '')
         text=re.sub(r'!\[([^\]]*)\]\(data:image/svg\+xml(?:;charset=[^,]+)?,(.*?%3E)\)',data_svg,text)
-        def markdown_asset(m):
-            label,dest=m[1],m[2]
+        def markdown_asset(ref,raw):
+            label,dest=ref.label,ref.destination
             if re.match(r'https?://',dest):
-                self.report.append('external image retained: '+dest);return m[0]
-            if dest.startswith('/'):raise ImportFailure('Unvalidated absolute image URL: '+dest)
-            resolved=self.resolve(dest.strip('<>'),key)
+                self.report.append('external image retained: '+dest);return raw
+            resolved=self.resolve(dest,key)
             return image(self.asset(resolved,article),label)
-        text=re.sub(r'!\[([^\]]*)\]\(([^()\n]+)\)',markdown_asset,text)
+        text=rewrite_images(text,markdown_asset)
         text=re.sub(r'==(.+?)==',lambda m:'{{< research-mark >}}'+m[1]+'{{< /research-mark >}}',text)
         # Explicit anchors preserve source block references.
         text=re.sub(r'(?m)^(.+?)\s+\^([\w-]+)\s*$',lambda m:'{{< research-anchor "'+prefix+'block-'+m[2]+'" >}}\n\n'+m[1],text)

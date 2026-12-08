@@ -1,9 +1,11 @@
-"""Discover publish:true Research notes; never modify the Obsidian vault."""
-import hashlib, json, os, re, shutil
+"""Publish selected Research and Project notes; never modify the source vault."""
+import hashlib, json, os, re, shutil, unicodedata
 from datetime import date
 from pathlib import Path
 import yaml
 from import_obsidian import Importer
+from project_sync import discover_projects
+from obsidian_assets import checked_relative, ImportFailure
 
 ROOT=Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'scripts/obsidian-publication.json'
@@ -16,6 +18,20 @@ def metadata(text):
     if not isinstance(value,dict):raise ValueError('Metadata must be a YAML mapping')
     return value,text[match.end():]
 
+def normalize_tags(value):
+    """Normalize native Obsidian tags without changing the vault or category."""
+    if value is None:return []
+    if isinstance(value,str):value=re.split(r'[,\s]+',value.strip())
+    if not isinstance(value,list) or any(not isinstance(tag,str) for tag in value):
+        raise ValueError('tags must be a YAML list of strings or a tag string')
+    result=[]
+    for raw in value:
+        raw=unicodedata.normalize('NFKC',raw).strip().lstrip('#').casefold()
+        parts=[re.sub(r'[^\w-]+','-',part.strip()).strip('-') for part in raw.split('/')]
+        tag='/'.join(part for part in parts if part)
+        if tag and tag not in result:result.append(tag)
+    return result
+
 def files(vault):
     for directory, folders, names in os.walk(vault):
         folders[:]=[n for n in folders if not n.startswith('.')]
@@ -24,14 +40,37 @@ def files(vault):
             if not path.resolve().is_relative_to(vault.resolve()):continue
             yield path
 
+def load_config(manifest_path):
+    config=json.loads(Path(manifest_path).read_text(encoding='utf-8-sig'))
+    if not isinstance(config,dict) or not isinstance(config.get('vault'),str):
+        raise ValueError('Manifest requires a vault path')
+    vault=Path(config['vault']).resolve()
+    if not vault.is_dir():raise ValueError('Vault unavailable: '+str(vault))
+    for section in ('notes','projects'):
+        entries=config.get(section,{})
+        if not isinstance(entries,dict):raise ValueError('Manifest '+section+' must be a mapping')
+        for key,info in entries.items():
+            if not isinstance(key,str) or not isinstance(info,dict):raise ValueError('Invalid manifest '+section+' entry')
+            if not (vault/checked_relative(key)).resolve().is_relative_to(vault):raise ValueError('Manifest source escapes vault')
+    return config
+
 def fingerprint(manifest_path=MANIFEST):
-    raw=Path(manifest_path).read_bytes(); config=json.loads(raw.decode('utf-8-sig'))
+    raw=Path(manifest_path).read_bytes(); config=load_config(manifest_path)
     vault=Path(config['vault']); digest=hashlib.sha256(raw)
     if not vault.is_dir():raise ValueError('Vault unavailable: '+str(vault))
-    for path in sorted(files(vault)):
-        stat=path.stat()
-        digest.update(str(path.relative_to(vault)).encode())
-        digest.update(str((stat.st_mtime_ns,stat.st_size)).encode())
+    paths=list(files(vault))
+    settings=vault/'.obsidian/app.json'
+    if settings.is_file():
+        if not settings.resolve().is_relative_to(vault.resolve()):raise ValueError('Attachment settings escape vault')
+        paths.append(settings)
+    # Content identity catches replacements that preserve both size and timestamp.
+    # Include settings: Obsidian's attachment folder changes resolution semantics.
+    for path in sorted(paths):
+        name=str(path.relative_to(vault)).encode()
+        digest.update(len(name).to_bytes(8,'big'));digest.update(name)
+        digest.update(path.stat().st_size.to_bytes(8,'big'))
+        with path.open('rb') as stream:
+            for chunk in iter(lambda:stream.read(1024*1024),b''):digest.update(chunk)
     return digest.hexdigest()
 
 def first_image(body):
@@ -41,13 +80,57 @@ def first_image(body):
     match = re.search(pattern, body)
     return (match.group(1) or match.group(2)) if match else 'saane-logo.svg'
 
-def sync(root=ROOT, manifest_path=MANIFEST):
+def reconcile_sources(config, previous, paths, vault, root):
+    """Explicit manifest mappings authorize adoption, never a matching slug alone."""
+    selected = {}
+    seen = {}
+    for path in paths:
+        if path.suffix.lower() != '.md': continue
+        key = path.relative_to(vault).as_posix()
+        try: meta, _ = metadata(path.read_text(encoding='utf-8-sig'))
+        except yaml.YAMLError: continue  # Existing import validation reports malformed notes.
+        section = meta.get('website_section')
+        if meta.get('publish') is not True or section not in ('research', 'projects'): continue
+        slug = meta.get('slug') or (config.get('projects', {}).get(key, {}).get('slug', '') if section == 'projects' else '')
+        if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug): continue
+        identity = (section, slug.casefold())
+        if identity in seen:
+            raise ValueError(f'Duplicate {section} slug {slug}: {seen[identity]} and {key}')
+        seen[identity] = key
+        selected[key] = f'content/research/{slug}.md' if section == 'research' else f'content/projects/{slug}/index.md'
+    result = dict(previous)
+    for section in ('notes', 'projects'):
+        for key, info in config.get(section, {}).items():
+            output = info.get('output')
+            if not output or key not in selected: continue
+            if output != selected[key]:
+                raise ValueError('Approved output does not match source slug/section: ' + key)
+            if key in result and result[key] != output:
+                raise ValueError('Source URL changed; migrate explicitly: ' + key)
+            owners = [source for source, target in result.items() if target.casefold() == output.casefold() and source != key]
+            for owner in owners:
+                if (vault / owner).exists():
+                    raise ValueError('Output still owned by existing source: ' + owner)
+            for owner in owners: del result[owner]
+            result[key] = output
+    return result
+
+def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
     root=Path(root); before=fingerprint(manifest_path)
-    config=json.loads(Path(manifest_path).read_text(encoding='utf-8-sig'))
+    config=load_config(manifest_path)
     vault=Path(config['vault']); state_path=root/'.saane-preview/managed.json'
-    previous=json.loads(state_path.read_text()) if state_path.exists() else {}
+    previous=json.loads(state_path.read_text(encoding='utf-8-sig')) if state_path.exists() else {}
+    if not isinstance(previous,dict):raise ValueError('Invalid managed state; restore its backup, do not infer ownership')
+    for key,output in previous.items():
+        if not isinstance(key,str) or not isinstance(output,str):raise ValueError('Invalid managed state mapping')
+        target=(root/output).resolve()
+        if Path(output).is_absolute() or not target.is_relative_to((root/'content').resolve()):
+            raise ValueError('Managed state output escapes content: '+str(output))
     discovered={}; assets=[]; slugs={}
-    for path in files(vault):
+    excluded=set(excluded or ())
+    paths=[p for p in files(vault) if p.relative_to(vault).as_posix() not in excluded]
+    previous=reconcile_sources(config, previous, paths, vault, root)
+    for path in paths:
         key=path.relative_to(vault).as_posix()
         if path.suffix.lower()!='.md':
             assets.append(key); continue
@@ -64,53 +147,94 @@ def sync(root=ROOT, manifest_path=MANIFEST):
         slugs[slug]=key
         output='content/research/'+slug+'.md'
         approved=config.get('notes',{}).get(key,{}).get('output')
-        if (root/output).exists() and previous.get(key)!=output and approved!=output:
+        if (root/output).exists() and previous.get(key)!=output:
             raise ValueError('Refusing to overwrite an unmanaged article: '+output)
         if key in previous and previous[key]!=output:raise ValueError('Slug changed; migrate existing article explicitly: '+key)
-        front={k:meta[k] for k in ('title','category','summary','date','article_type','cover','description','tags') if k in meta}
+        front={k:meta[k] for k in ('title','category','summary','date','article_type','cover','description','tags','draft') if k in meta}
+        if 'tags' in front:front['tags']=normalize_tags(front['tags'])
         front.update(slug=slug,article_type=meta.get('article_type','Research'))
         front.setdefault('date',date.today().isoformat())
         discovered[key]={'output':output,'slug':slug,'url':'/research/'+slug+'/','frontmatter':front}
     # Preserve the originally authorized Natural Ventilation workflow until it gets Properties.
     for key,info in config.get('notes',{}).items():
         path=vault/key
-        if key not in discovered and path.is_file():
+        if key not in excluded and key not in discovered and path.is_file():
             meta,_=metadata(path.read_text(encoding='utf-8-sig'))
             if 'publish' not in meta and key not in previous:discovered[key]=info
     manifest={'vault':str(vault),'notes':discovered,'assets':assets,'html_resource_files':config.get('html_resource_files',[])}
-    pending={}; managed={}
+    pending={}; managed={k:v for k,v in previous.items() if k in excluded}
     for key,info in discovered.items():
-        importer=Importer(manifest,root); importer.run(key,False)
+        importer=Importer(manifest,root)
+        try:importer.run(key,False)
+        except (ValueError,OSError) as error:raise ImportFailure(key+': '+str(error)) from error
         output=Path(info['output']); generated=importer.pending[output].decode()
         old,body=metadata(generated)
         new=info.get('frontmatter',old).copy()
+        new.pop('build',None)
+        new['publish']=True
         if 'date' not in metadata((vault/key).read_text(encoding='utf-8-sig'))[0]:new['date']=old.get('date',new['date'])
         source_meta,_=metadata((vault/key).read_text(encoding='utf-8-sig'))
+        # Tags belong to the source note, including removal of a previously set property.
+        new.pop('tags',None)
+        if 'tags' in source_meta:new['tags']=normalize_tags(source_meta['tags'])
         if not source_meta.get('cover'):
             new['cover']=first_image(body)
         elif new['cover'] and not (root/'static'/str(new['cover']).lstrip('/')).is_file():
-            resolved=importer.resolve(str(new['cover']),key)
-            new['cover']=importer.asset(resolved,info['slug'])
+            try:
+                resolved=importer.resolve(str(new['cover']),key)
+                new['cover']=importer.asset(resolved,info['slug'])
+            except (ValueError,OSError) as error:raise ImportFailure(key+': '+str(error)) from error
         importer.pending[output]=('---\n'+yaml.safe_dump(new,allow_unicode=True,sort_keys=False)+'---\n\n'+body.lstrip()).encode()
         if info.get('frontmatter'):managed[key]=info['output']
         pending.update(importer.pending)
+    project_pending,project_managed=discover_projects(vault,paths,assets,config,previous,root,metadata)
+    pending.update(project_pending);managed.update(project_managed)
     # Withdraw only auto-managed pages when publish is removed/false; keep files as drafts.
     for key,output in previous.items():
-        if key not in discovered and (root/output).is_file():
+        if key not in excluded and key not in discovered and key not in project_managed and (root/output).is_file():
             front,body=metadata((root/output).read_text(encoding='utf-8'))
             front['draft']=True
+            front['publish']=False
+            front['build']={'render':'never','list':'never','publishResources':False}
             pending[Path(output)]=('---\n'+yaml.safe_dump(front,allow_unicode=True,sort_keys=False)+'---\n'+body).encode()
             managed[key]=output
     if before!=fingerprint(manifest_path):raise ValueError('Vault changed during import; retrying after save settles')
-    count=0
-    for rel,data in pending.items():
-        target=root/rel
-        if target.exists() and target.read_bytes()==data:continue
-        if target.exists() and rel.as_posix().startswith('content/'):
-            backup=root/'.saane-preview/backups'/rel
-            if not backup.exists():backup.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(target,backup)
-        target.parent.mkdir(parents=True,exist_ok=True)
-        temporary=target.with_name(target.name+'.saane-tmp'); temporary.write_bytes(data);os.replace(temporary,target);count+=1
+    for rel in pending:
+        if rel.is_absolute() or not (root/rel).resolve().is_relative_to(root.resolve()):
+            raise ValueError('Pending output escapes project: '+str(rel))
+    import tempfile
     state_path.parent.mkdir(parents=True,exist_ok=True)
-    state_path.write_text(json.dumps(managed,indent=2))
+    pending[Path('.saane-preview/managed.json')]=json.dumps(managed,indent=2).encode()
+    changes={rel:data for rel,data in pending.items() if not (root/rel).exists() or (root/rel).read_bytes()!=data}
+    # Stage the entire validated batch outside Hugo's watched content directories.
+    # On an ordinary write/lock failure restore replaced outputs and retain staging.
+    stage=Path(tempfile.mkdtemp(prefix='sync-',dir=state_path.parent))
+    applied=[];old={};count=0
+    try:
+        for i,(rel,data) in enumerate(changes.items()):
+            staged=stage/str(i);staged.write_bytes(data)
+            old[rel]=(root/rel).read_bytes() if (root/rel).exists() else None
+        if before!=fingerprint(manifest_path):raise ValueError('Vault changed while staging; retry after save settles')
+        order=sorted(changes,key=lambda rel:(rel==Path('.saane-preview/managed.json'),rel.suffix.lower()=='.md'))
+        staged_files={rel:stage/str(i) for i,rel in enumerate(changes)}
+        for rel in order:
+            target=root/rel
+            if old[rel] is not None and rel.as_posix().startswith('content/'):
+                backup=root/'.saane-preview/backups'/rel
+                if not backup.exists():backup.parent.mkdir(parents=True,exist_ok=True);backup.write_bytes(old[rel])
+            target.parent.mkdir(parents=True,exist_ok=True)
+            os.replace(staged_files[rel],target);applied.append(rel)
+            if rel!=Path('.saane-preview/managed.json'):count+=1
+    except OSError:
+        for i,rel in enumerate(reversed(applied)):
+            target=root/rel
+            if old[rel] is None:os.replace(target,stage/('uncommitted-'+str(i)))
+            else:
+                restore=stage/('restore-'+str(i));restore.write_bytes(old[rel]);os.replace(restore,target)
+        raise
+    else:
+        stage.rmdir()
+    # Asset/new-bundle events can race Hugo's directory watcher. A config touch
+    # after the complete batch forces resource rediscovery without server restart.
+    if count and (root/'hugo.toml').is_file():os.utime(root/'hugo.toml',None)
     return count
