@@ -5,6 +5,7 @@ summary: null
 slug: building-energy-modelling
 article_type: Research
 date: '2026-11-13'
+publish: true
 cover: /images/research/building-energy-modelling/pasted-image-20261112175032-025e6eb43a.png
 ---
 

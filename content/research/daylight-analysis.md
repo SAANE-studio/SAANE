@@ -5,6 +5,7 @@ summary: null
 slug: daylight-analysis
 article_type: Research
 date: '2026-11-12'
+publish: true
 cover: /images/research/daylight-analysis/pasted-image-20261112175022-0e57d79d98.png
 ---
 

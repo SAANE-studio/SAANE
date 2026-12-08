@@ -6,6 +6,7 @@ summary: Natural airflow, heat balance, and adaptive thermal comfort through a c
 slug: natural-ventilation
 article_type: Research
 date: 2026-11-11
+publish: true
 cover: /images/research/natural-ventilation/pasted-image-20261112175045-1c4061a8a7.png
 ---
 

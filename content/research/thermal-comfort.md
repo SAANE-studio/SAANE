@@ -6,6 +6,7 @@ summary: Understanding what makes an indoor environment comfortable and how buil
 slug: thermal-comfort
 article_type: Research
 date: '2026-11-12'
+publish: true
 cover: /images/research/thermal-comfort/pasted-image-20261112175052-c929efb3e9.png
 ---
 
