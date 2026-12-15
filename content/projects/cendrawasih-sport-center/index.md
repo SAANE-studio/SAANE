@@ -13,7 +13,7 @@ categories:
 - Architecture
 - Public
 featured: true
-draft: true
+draft: false
 slug: cendrawasih-sport-center
 publish: true
 website_section: projects
