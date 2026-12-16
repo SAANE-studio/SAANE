@@ -1,3 +1,4 @@
+{{ $captionAlign := partial "image-caption-align.html" . }}
 
 {{ $size := .Get "size" | default "large" }}
 {{ $src := .Get "src" | strings.TrimPrefix "/" | relURL }}
@@ -13,7 +14,7 @@
   </a>
 
   {{ if or (.Get "caption") (.Get "source") (.Get "number") }}
-  <figcaption>
+  <figcaption style="--image-caption-align:{{ $captionAlign | safeCSS }}">
     {{ with .Get "number" }}
       <span>Figure {{ . }}. </span>
     {{ end }}

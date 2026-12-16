@@ -1,0 +1,5 @@
+{{- $align := .Get "caption-align" | default "center" -}}
+{{- if not (in (slice "left" "center" "right") $align) -}}
+  {{- errorf "caption-align must be left, center or right at %s" .Position -}}
+{{- end -}}
+{{- return $align -}}

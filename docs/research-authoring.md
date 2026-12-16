@@ -1,5 +1,7 @@
 # SAANE Research authoring
 
+Image caption syntax for Portfolio and Research: [Image captions](image-captions.md).
+
 The single article layout uses static/research/research.css and the sr-* namespace. It does not attach legacy research-study / research-detail / article-body classes, so obsolete selectors in styles.css cannot compete with the new system. Shared CSS, Home/Profile/Portfolio/Research archive, and global navigation remain unchanged.
 
 ## Local style guide

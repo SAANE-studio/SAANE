@@ -1,0 +1,19 @@
+/* Shared image captions. Keep table captions, media captions and legends separate. */
+:is(.ep-content, .sr-content) :is(.ep-image > figcaption, .ep-caption, .sr-figure > figcaption) {
+  display:block;
+  margin:8px 0 0;
+  padding:0;
+  text-align:var(--image-caption-align, center);
+  font-style:italic;
+  font-size:0.85rem;
+  font-weight:400;
+  line-height:1.5;
+  color:#666666;
+}
+/* Inline phrasing containers keep Markdown valid inside paragraphs and table cells. */
+.ep-content span.ep-image {display:block}
+.sr-content .sr-inline-image {display:block;width:fit-content;max-width:100%;margin:28px auto}
+.sr-content .sr-inline-image img {margin:0 auto}
+.sr-figure > a {display:block}
+/* A carousel caption describes the group and precedes its controls. */
+.ep-slider:has(> .ep-caption) .ep-slide:last-child {margin-bottom:0}

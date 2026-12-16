@@ -1,2 +1,2 @@
-{{ if ne .Destination .Page.Params.hero }}{{ $img := partial "projects/resource.html" (dict "page" .Page "src" .Destination) }}<img class="ep-markdown-image" src="{{ $img.RelPermalink }}" alt="{{ .PlainText }}" loading="lazy">{{ with .Title }}<span class="ep-caption">{{ . }}</span>{{ end }}
+{{ if ne .Destination .Page.Params.hero }}{{ $img := partial "projects/resource.html" (dict "page" .Page "src" .Destination) }}<span class="ep-image" role="figure"><img class="ep-markdown-image" src="{{ $img.RelPermalink }}" alt="{{ .PlainText }}" loading="lazy">{{ with .Title }}<span class="ep-caption">{{ . }}</span>{{ end }}</span>
 {{ end }}
