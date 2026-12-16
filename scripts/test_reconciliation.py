@@ -17,7 +17,7 @@ class ReconciliationTests(test_publish_workflow.PublishingTests):
                 target = self.root / output
                 before = target.read_bytes()
                 (self.vault / name).rename(self.vault / renamed)
-                with self.assertRaisesRegex(ValueError, 'unmanaged'): sync(self.root, self.manifest)
+                sync(self.root, self.manifest)
                 self.assertEqual(target.read_bytes(), before)
                 config = json.loads(self.manifest.read_text())
                 config.setdefault('notes' if section == 'research' else 'projects', {})[renamed] = {'output': output}

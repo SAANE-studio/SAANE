@@ -1,5 +1,7 @@
 # SAANE project publishing guide
 
+Image caption syntax for Portfolio and Research: [Image captions](image-captions.md).
+
 ## Architecture and audit
 
 Audited 15 November 2026: Hugo Extended 0.169.0; existing standalone templates,

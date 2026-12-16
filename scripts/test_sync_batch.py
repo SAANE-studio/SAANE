@@ -54,8 +54,8 @@ class BatchTests(PublishingTests):
         (self.vault/'old.md').rename(self.vault/'new.md')
         self.note('project.md')
         result=self.run_batch()
-        self.assertIn('new.md',result['errors']);self.assertEqual(target.read_bytes(),before)
-        self.assertIn('old.md',json.loads((self.root/'.saane-preview/managed.json').read_text()))
+        self.assertNotIn('new.md',result['errors']);self.assertEqual(target.read_bytes(),before)
+        self.assertIn('new.md',json.loads((self.root/'.saane-preview/managed.json').read_text()))
 
     def test_invalid_yaml_does_not_withdraw_known_article(self):
         self.note('bad.md');self.run_batch()

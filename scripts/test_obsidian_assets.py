@@ -78,6 +78,23 @@ class AssetTests(unittest.TestCase):
                 self.assertIn(b'north',pending.values());self.assertIn(b'webp',pending.values())
                 output=next(v.decode() for k,v in pending.items() if k.suffix=='.md')
                 self.assertNotIn('Plan (north).png',output);self.assertIn('North',output)
+                self.assertIn('Drawing title',output)
+                if converter == self.research:
+                    self.assertIn('caption="Drawing title"',output)
+    def test_caption_is_separate_from_alt_and_wiki_alias(self):
+        self.asset('Notes/plan.png')
+        body='![Accessible description](plan.png "Visible & detailed caption")\n\n![[plan.png|360]]\n\n![[plan.png|Alias]]\n\n![No caption](plan.png)'
+        for converter in [self.research,self.project]:
+            output=next(v.decode() for k,v in converter(body).items() if k.suffix=='.md')
+            self.assertEqual(output.count('Visible &'),1)
+            self.assertIn('Accessible description',output)
+            self.assertNotIn('caption="360"',output)
+            self.assertNotIn('caption="Alias"',output)
+            self.assertNotIn('caption="No caption"',output)
+    def test_research_external_title_and_code_examples_are_retained(self):
+        body='![Alt](https://example.com/plan.png "External caption")\n\n`![Example](missing.png "Code title")`'
+        output=next(v.decode() for k,v in self.research(body).items() if k.suffix=='.md')
+        self.assertIn(body,output)
     def test_all_supported_local_formats_multiple_wikilinks(self):
         body=[]
         for ext in ('png','jpg','jpeg','gif','webp','svg','avif'):

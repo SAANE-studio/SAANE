@@ -1,4 +1,4 @@
-"""Targeted project Page Bundle bridge; source vault is read-only."""
+"""Targeted project Page Bundle bridge; portable source identity is managed by publish_sync."""
 import base64, hashlib, re
 from pathlib import Path
 from urllib.parse import unquote
@@ -6,8 +6,8 @@ import yaml
 from import_obsidian import Importer
 from obsidian_assets import rewrite_images, ImportFailure
 
-def convert_project(meta, body, key, slug, vault, assets):
-    resolver=Importer({'vault':str(vault),'assets':assets},Path('.'))
+def convert_project(meta, body, key, slug, vault, assets, source_history=None):
+    resolver=Importer({'vault':str(vault),'assets':assets,'source_history':source_history or {}},Path('.'))
     pending={};bundle=Path('content/projects')/slug
     def asset(src):
         src=src.strip()
@@ -46,6 +46,9 @@ def convert_project(meta, body, key, slug, vault, assets):
     if first is None:raise ValueError(key+': add a first image for the hero')
     old_hero=str(meta.get('hero',''))
     def shortcode(m):
+        field='src' if re.match(r'\{\{<\s*editorial-image\b',m[0]) else 'images'
+        value=re.search(r'\b'+field+r'="([^"]*)"',m[0])
+        if not value or not value[1].strip():raise ValueError(key+': image shortcode requires non-empty '+field)
         tag=re.sub(r'\bsrc="([^"]+)"',lambda a:'src="'+(first if a[1]==old_hero else asset(a[1]))+'"',m[0])
         return re.sub(r'\bimages="([^"]+)"',lambda a:'images="'+','.join(asset(x.strip()) for x in a[1].split(','))+'"',tag)
     body=re.sub(r'\{\{<\s*(?:editorial-image|image-slider)\b.*?>\}\}',shortcode,body,flags=re.S)
@@ -60,7 +63,7 @@ def convert_project(meta, body, key, slug, vault, assets):
     body=re.sub(r'(?<!!)\[([^\]\n]+)\]\(([^\s)]+)\)',attachment,body)
     if re.search(r'!?\[\[',body):raise ValueError(key+': unresolved wikilink; use standard Markdown links')
     for i,text in enumerate(held):body=body.replace('\x00CODE'+str(i)+'\x00',text)
-    front={k:v for k,v in meta.items() if k not in ('publish','website_section','hero_source','build','_build')}
+    front={k:v for k,v in meta.items() if k not in ('publish','website_section','hero_source','build','_build','article_id')}
     front.update(slug=slug,hero=first,publish=True,website_section='projects');front.setdefault('draft',False)
     if not front.get('categories') and front.get('category'):front['categories']=[front['category']]
     if not front.get('hero_alt'):front['hero_alt']=str(front['title'])
@@ -79,7 +82,7 @@ def discover_projects(vault, paths, assets, config, previous, root, metadata):
             if field in meta and not isinstance(meta[field],bool):
                 if key in approved or meta.get('website_section')=='projects':raise ValueError(key+': '+field+' must be a checkbox/boolean')
         selected=meta.get('publish') is True and meta.get('website_section')=='projects'
-        if key in approved and 'publish' not in meta and meta.get('website_section','projects')=='projects':selected=True
+        if key in approved and not approved[key].get('_identity_only') and 'publish' not in meta and meta.get('website_section','projects')=='projects':selected=True
         if not selected:continue
         slug=meta.get('slug') or approved.get(key,{}).get('slug')
         if not isinstance(slug,str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*',slug):raise ValueError(key+': valid project slug required')
@@ -88,7 +91,7 @@ def discover_projects(vault, paths, assets, config, previous, root, metadata):
         seen[slug]=key;output='content/projects/'+slug+'/index.md'
         if (root/output).exists() and previous.get(key)!=output:raise ValueError('Refusing to overwrite unmanaged project: '+output)
         if key in previous and previous[key]!=output:raise ValueError('Project slug changed; migrate explicitly: '+key)
-        try:converted=convert_project(meta,body,key,slug,vault,assets)
+        try:converted=convert_project(meta,body,key,slug,vault,assets,config.get('source_history'))
         except (ValueError,OSError) as error:raise ImportFailure(key+': '+str(error)) from error
         pending.update(converted);managed[key]=output
     return pending,managed

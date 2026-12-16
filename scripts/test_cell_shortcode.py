@@ -16,6 +16,7 @@ class CellTests(unittest.TestCase):
         self.root=Path(self.temp.name)
         shutil.copytree(ROOT/'layouts/shortcodes',self.root/'layouts/shortcodes')
         shutil.copytree(ROOT/'layouts/partials/projects',self.root/'layouts/partials/projects')
+        shutil.copyfile(ROOT/'layouts/partials/image-caption-align.html',self.root/'layouts/partials/image-caption-align.html')
         (self.root/'layouts/_default').mkdir()
         (self.root/'layouts/_default/single.html').write_text('{{ .Content }}')
         (self.root/'hugo.toml').write_text('baseURL="http://example.test/"')
@@ -51,6 +52,10 @@ class CellTests(unittest.TestCase):
             bodies+=['{{< cell '+key+'="'+v+'" >}}Text{{< /cell >}}' for v in values]
         result,html=self.build('\n'.join(bodies));self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(len(Elements(html).cells),20);self.assertNotIn('ZgotmplZ',html)
+    def test_invalid_caption_alignment_fails_clearly(self):
+        result,_=self.build('{{< cell >}}{{< editorial-image src="image.svg" caption="Caption" caption-align="justify" >}}{{< /cell >}}')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('caption-align must be left, center or right',result.stderr+result.stdout)
     def test_invalid_values_fail_clearly(self):
         cases=[('span','5'),('align','middle'),('valign','stretch'),('font-family','Futura'),
                ('font-family','Arial; color:red'),('font-size','18px;color:red'),('font-size','calc(1rem)'),

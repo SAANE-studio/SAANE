@@ -1,13 +1,14 @@
 """Isolate source failures; retain strict sync's atomic commit and rollback.
 
-No ownership is inferred from a slug. Reconciliation still requires an explicit
-reviewed manifest mapping. Unknown/global failures abort the complete commit.
+A unique slug can reconnect only a previously owned, absent source.
+Unknown/global failures abort the complete commit.
 """
 import json
 import re
 import yaml
 from pathlib import Path
 
+from article_identity import plan
 from publish_sync import ROOT, MANIFEST, files, load_config, metadata, normalize_tags, sync
 
 
@@ -17,8 +18,10 @@ def sync_batch(root=ROOT, manifest_path=MANIFEST, report=None):
     vault=Path(config['vault'])
     state=root/'.saane-preview/managed.json'
     previous=json.loads(state.read_text(encoding='utf-8-sig')) if state.exists() else {}
-    errors={}; candidates={}; identities={}; excluded=set()
-    for path in files(vault):
+    paths=list(files(vault))
+    config,previous,records,errors,events=plan(config,previous,paths,root,metadata)
+    candidates={}; identities={}; excluded=set()
+    for path in paths:
         if path.suffix.lower()!='.md':continue
         key=path.relative_to(vault).as_posix()
         try:
@@ -36,7 +39,7 @@ def sync_batch(root=ROOT, manifest_path=MANIFEST, report=None):
         if 'publish' in meta and not isinstance(meta['publish'],bool):
             errors[key]='publish must be a checkbox/boolean';continue
         if meta.get('publish') is not True:continue
-        slug=meta.get('slug') or (approved.get('slug') if section=='projects' else None)
+        slug=meta.get('slug') or approved.get('slug')
         try:
             if not isinstance(slug,str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*',slug):
                 raise ValueError('valid slug required')
@@ -54,7 +57,7 @@ def sync_batch(root=ROOT, manifest_path=MANIFEST, report=None):
             if (root/output).exists() and previous.get(key)!=output and not authorized:
                 raise ValueError('Refusing to overwrite an unmanaged article: '+output)
             if approved.get('output') and approved['output']!=output:raise ValueError('Approved output does not match source')
-        except ValueError as error:errors[key]=str(error)
+        except ValueError as error:errors.setdefault(key,str(error))
     for identity,keys in identities.items():
         if len(keys)>1:
             for key in keys:errors[key]='Duplicate '+identity[0]+' slug '+identity[1]+': '+', '.join(keys)
@@ -65,7 +68,7 @@ def sync_batch(root=ROOT, manifest_path=MANIFEST, report=None):
         protected={candidates[k].casefold() for k in errors if k in candidates}
         excluded.update(k for k,v in previous.items() if v.casefold() in protected)
         try:
-            changed=sync(root,manifest_path,excluded=excluded)
+            changed=sync(root,manifest_path,excluded=excluded,report=report)
             break
         except ValueError as error:
             # Import/asset errors are explicitly attributed at the conversion boundary.

@@ -58,7 +58,7 @@ class ResearchTagsTests(unittest.TestCase):
             sync(root,manifest)
             note('withdrawn', ['fire/pyrosim','evacuation'], publish=False)
             sync(root,manifest)
-            self.assertEqual(current.read_bytes(), original)
+            self.assertEqual(__import__('re').sub(rb'(?m)^article_id: [^\r\n]+\r?\n',b'',current.read_bytes()), original)
             front,_=metadata((root/'content/research/current.md').read_text())
             self.assertEqual(front['tags'], ['fire/pyrosim','evacuation'])
             self.assertEqual(front['category'], 'AEC Software')

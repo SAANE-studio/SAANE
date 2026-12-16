@@ -1,5 +1,7 @@
 # SAANE Portfolio dari Obsidian
 
+Image caption syntax for Portfolio and Research: [Image captions](image-captions.md).
+
 ## Mengisi tabel Location / Design / Year
 
 Edit Properties pada note proyek di Obsidian, bukan file hasil sinkron di Hugo:

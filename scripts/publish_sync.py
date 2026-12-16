@@ -1,4 +1,4 @@
-"""Publish selected Research and Project notes; never modify the source vault."""
+"""Publish selected Research and Project notes; stamp portable article IDs transactionally."""
 import hashlib, json, os, re, shutil, unicodedata
 from datetime import date
 from pathlib import Path
@@ -6,6 +6,7 @@ import yaml
 from import_obsidian import Importer
 from project_sync import discover_projects
 from obsidian_assets import checked_relative, ImportFailure
+from article_identity import plan, committed_registry, REGISTRY
 
 ROOT=Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'scripts/obsidian-publication.json'
@@ -115,7 +116,14 @@ def reconcile_sources(config, previous, paths, vault, root):
             result[key] = output
     return result
 
-def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
+def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None, report=None):
+    # Watcher and manual imports must never commit competing ownership snapshots.
+    from sync_lock import SyncLock
+    with SyncLock(Path(root)/'.saane-preview'):
+        return _sync(root, manifest_path, excluded=excluded, report=report)
+
+
+def _sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None, report=None):
     root=Path(root); before=fingerprint(manifest_path)
     config=load_config(manifest_path)
     vault=Path(config['vault']); state_path=root/'.saane-preview/managed.json'
@@ -128,7 +136,12 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
             raise ValueError('Managed state output escapes content: '+str(output))
     discovered={}; assets=[]; slugs={}
     excluded=set(excluded or ())
-    paths=[p for p in files(vault) if p.relative_to(vault).as_posix() not in excluded]
+    all_paths=list(files(vault))
+    config,previous,identity_records,identity_errors,identity_events=plan(config,previous,all_paths,root,metadata,excluded)
+    active_errors={k:v for k,v in identity_errors.items() if k not in excluded}
+    if active_errors:
+        key=sorted(active_errors)[0];raise ValueError(key+': '+active_errors[key])
+    paths=[p for p in all_paths if p.relative_to(vault).as_posix() not in excluded]
     previous=reconcile_sources(config, previous, paths, vault, root)
     for path in paths:
         key=path.relative_to(vault).as_posix()
@@ -140,7 +153,7 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
             if re.search(r'(?m)^publish:\s*true\s*$',text):raise ValueError(key+': invalid YAML: '+str(error))
             continue
         if meta.get('publish') is not True or meta.get('website_section')!='research':continue
-        slug=meta.get('slug','')
+        slug=meta.get('slug') or config.get('notes',{}).get(key,{}).get('slug','')
         if not isinstance(slug,str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*',slug):raise ValueError(key+': valid slug required')
         if not meta.get('title') or not meta.get('category'):raise ValueError(key+': title/category required')
         if slug in slugs:raise ValueError('Duplicate slug: '+slug)
@@ -161,7 +174,7 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
         if key not in excluded and key not in discovered and path.is_file():
             meta,_=metadata(path.read_text(encoding='utf-8-sig'))
             if 'publish' not in meta and key not in previous:discovered[key]=info
-    manifest={'vault':str(vault),'notes':discovered,'assets':assets,'html_resource_files':config.get('html_resource_files',[])}
+    manifest={'vault':str(vault),'notes':discovered,'assets':assets,'html_resource_files':config.get('html_resource_files',[]),'source_history':config.get('source_history',{})}
     pending={}; managed={k:v for k,v in previous.items() if k in excluded}
     for key,info in discovered.items():
         importer=Importer(manifest,root)
@@ -191,6 +204,9 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
     pending.update(project_pending);managed.update(project_managed)
     # Withdraw only auto-managed pages when publish is removed/false; keep files as drafts.
     for key,output in previous.items():
+        if key not in discovered and key not in project_managed and not (vault/key).is_file():
+            managed[key]=output
+            continue
         if key not in excluded and key not in discovered and key not in project_managed and (root/output).is_file():
             front,body=metadata((root/output).read_text(encoding='utf-8'))
             front['draft']=True
@@ -204,8 +220,16 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
             raise ValueError('Pending output escapes project: '+str(rel))
     import tempfile
     state_path.parent.mkdir(parents=True,exist_ok=True)
+    registry_data,source_updates=committed_registry(identity_records,managed,vault,root,pending,metadata,excluded)
+    pending[REGISTRY]=registry_data
     pending[Path('.saane-preview/managed.json')]=json.dumps(managed,indent=2).encode()
-    changes={rel:data for rel,data in pending.items() if not (root/rel).exists() or (root/rel).read_bytes()!=data}
+    source_targets={}
+    for i,(key,data) in enumerate(source_updates.items()):
+        rel=Path('.saane-preview/source-updates')/(str(i)+'.md')
+        source_targets[rel]=vault/checked_relative(key)
+        pending[rel]=data
+    targets={rel:source_targets.get(rel,root/rel) for rel in pending}
+    changes={rel:data for rel,data in pending.items() if not targets[rel].exists() or targets[rel].read_bytes()!=data}
     # Stage the entire validated batch outside Hugo's watched content directories.
     # On an ordinary write/lock failure restore replaced outputs and retain staging.
     stage=Path(tempfile.mkdtemp(prefix='sync-',dir=state_path.parent))
@@ -213,21 +237,24 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
     try:
         for i,(rel,data) in enumerate(changes.items()):
             staged=stage/str(i);staged.write_bytes(data)
-            old[rel]=(root/rel).read_bytes() if (root/rel).exists() else None
+            old[rel]=targets[rel].read_bytes() if targets[rel].exists() else None
         if before!=fingerprint(manifest_path):raise ValueError('Vault changed while staging; retry after save settles')
-        order=sorted(changes,key=lambda rel:(rel==Path('.saane-preview/managed.json'),rel.suffix.lower()=='.md'))
+        order=sorted(changes,key=lambda rel:(2 if rel in (REGISTRY,Path('.saane-preview/managed.json')) else 1 if rel in source_targets else 0,rel.suffix.lower()=='.md'))
         staged_files={rel:stage/str(i) for i,rel in enumerate(changes)}
         for rel in order:
-            target=root/rel
-            if old[rel] is not None and rel.as_posix().startswith('content/'):
+            target=targets[rel]
+            if old[rel] is not None and (rel.as_posix().startswith('content/') or rel in (REGISTRY,Path('.saane-preview/managed.json'))):
                 backup=root/'.saane-preview/backups'/rel
+                if not backup.exists():backup.parent.mkdir(parents=True,exist_ok=True);backup.write_bytes(old[rel])
+            if rel in source_targets:
+                backup=root/'.saane-preview/backups/vault'/target.relative_to(vault)
                 if not backup.exists():backup.parent.mkdir(parents=True,exist_ok=True);backup.write_bytes(old[rel])
             target.parent.mkdir(parents=True,exist_ok=True)
             os.replace(staged_files[rel],target);applied.append(rel)
-            if rel!=Path('.saane-preview/managed.json'):count+=1
+            if rel not in source_targets and rel not in (REGISTRY,Path('.saane-preview/managed.json')):count+=1
     except OSError:
         for i,rel in enumerate(reversed(applied)):
-            target=root/rel
+            target=targets[rel]
             if old[rel] is None:os.replace(target,stage/('uncommitted-'+str(i)))
             else:
                 restore=stage/('restore-'+str(i));restore.write_bytes(old[rel]);os.replace(restore,target)
@@ -237,4 +264,7 @@ def sync(root=ROOT, manifest_path=MANIFEST, *, excluded=None):
     # Asset/new-bundle events can race Hugo's directory watcher. A config touch
     # after the complete batch forces resource rediscovery without server restart.
     if count and (root/'hugo.toml').is_file():os.utime(root/'hugo.toml',None)
+    if report:
+        for key,event in identity_events:
+            if key not in excluded:report(event)
     return count

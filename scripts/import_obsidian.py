@@ -26,7 +26,20 @@ class Importer:
         return p
     def resolve(self, name, current, note=False):
         options=list(self.notes) if note else self.assets
-        return resolve_reference(self.vault,options,name,current,note)
+        try:
+            return resolve_reference(self.vault,options,name,current,note)
+        except ImportFailure as error:
+            if note or not str(error).startswith('Missing or not publication-approved:'):raise
+            # Only recorded prior locations may rescue a stale relative link.
+            # Never suppress ambiguity or path traversal errors.
+            found=set()
+            for old in self.m.get('source_history',{}).get(current,[]):
+                try:found.add(resolve_reference(self.vault,options,name,old,note))
+                except ImportFailure as fallback:
+                    if not str(fallback).startswith('Missing or not publication-approved:'):raise
+            if len(found)>1:raise ImportFailure('Ambiguous historical asset reference: '+name)
+            if found:return found.pop()
+            raise
     def asset(self, key, article):
         data=self.path(key).read_bytes()
         ext=Path(key).suffix.lower()
@@ -115,13 +128,14 @@ class Importer:
         def hold(m):
             held.append(m[0]);return '\x00CODE'+str(len(held)-1)+'\x00'
         text=re.sub(r'(?ms)^([ \t]*)(~~~+|'+chr(96)+r'{3,})[^\n]*\n.*?^\1\2[ \t]*$|'+chr(96)+r'+[^'+chr(96)+r'\n]*'+chr(96)+r'+',hold,text)
-        def image(src,label='',width=''):
+        def image(src,label='',width='',caption=''):
             ext=Path(src).suffix.lower()
             if ext in ('.png','.jpg','.jpeg','.gif','.webp','.svg','.avif'):
                 size='large'
                 if width:
                     w=int(width.split('x')[0]);size='small' if w<=360 else 'medium' if w<=560 else 'large' if w<=740 else 'wide'
-                return '{{< research-image src="'+src+'" alt="'+html.escape(label,quote=True)+'" size="'+size+'" >}}'
+                caption_attr=(' caption="'+html.escape(caption,quote=True)+'"') if caption else ''
+                return '{{< research-image src="'+src+'" alt="'+html.escape(label,quote=True)+'" size="'+size+'"'+caption_attr+' >}}'
             kind={'.mp4':'video','.webm':'video','.ogv':'video','.mp3':'audio','.wav':'audio','.ogg':'audio','.m4a':'audio','.pdf':'pdf','.htm':'html','.html':'html'}.get(ext)
             if not kind:raise ImportFailure('Unsupported embed format: '+src)
             return '{{< research-media type="'+kind+'" src="'+src+'" title="'+html.escape(label,quote=True)+'" >}}'
@@ -174,7 +188,7 @@ class Importer:
             if re.match(r'https?://',dest):
                 self.report.append('external image retained: '+dest);return raw
             resolved=self.resolve(dest,key)
-            return image(self.asset(resolved,article),label)
+            return image(self.asset(resolved,article),label,caption=ref.title)
         text=rewrite_images(text,markdown_asset)
         text=re.sub(r'==(.+?)==',lambda m:'{{< research-mark >}}'+m[1]+'{{< /research-mark >}}',text)
         # Explicit anchors preserve source block references.

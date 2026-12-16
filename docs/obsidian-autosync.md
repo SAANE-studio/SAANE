@@ -90,7 +90,7 @@ bundles/resources without restarting. --cleanDestinationDir clears obsolete
 in-memory rendered URLs when publication is withdrawn. --disableFastRender
 ensures complete live updates. Hugo output is in memory, not a manual edit to public.
 
-The vault is never modified. The preview uses `sync_batch`: source/asset errors
+Managed notes receive a persistent `article_id` UUID, with backups and transactional rollback; all other source content is preserved. See [article identity and relocation](obsidian-article-identity.md). The preview uses `sync_batch`: source/asset errors
 preserve that source's last successful output and ownership, while unrelated
 valid notes continue. Duplicate destinations block all competing sources.
 Embed dependants that cannot resolve a failed source are also retained.
