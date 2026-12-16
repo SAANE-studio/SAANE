@@ -13,7 +13,7 @@ categories:
 - Architecture
 - Booth
 featured: true
-draft: true
+draft: false
 publish: true
 website_section: projects
 ---
